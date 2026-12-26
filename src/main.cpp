@@ -1,69 +1,75 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/PlayerObject.hpp>
 
 using namespace geode::prelude;
+
+// Ticks left before each player's delayed release (0 = none)
+static float s_pending[2] = {0.f, 0.f};
+static bool s_releasing = false;
 
 static bool enabled() {
     return Mod::get()->getSettingValue<bool>("enabled");
 }
 
-// Ticks left before a delayed release fires (0 = none), per player
-static int s_pending[2] = {0, 0};
+// Ship, wave and robot depend on exact hold length
+static bool holdSensitive(PlayerObject* p) {
+    return p && (p->m_isShip || p->m_isDart || p->m_isRobot);
+}
 
-class $modify(LeniencyLayer, GJBaseGameLayer) {
-    // Ship, wave and robot depend on exact hold length, so leave them alone
-    bool holdSensitive() {
-        auto check = [](PlayerObject* p) {
-            return p && (p->m_isShip || p->m_isDart || p->m_isRobot);
-        };
-        return check(m_player1) || (m_gameState.m_isDualMode && check(m_player2));
-    }
+static void release(GJBaseGameLayer* layer, int i) {
+    s_pending[i] = 0.f;
+    s_releasing = true;
+    layer->handleButton(false, 1, i == 0);
+    s_releasing = false;
+}
 
-    void release(int i) {
-        s_pending[i] = 0;
-        GJBaseGameLayer::handleButton(false, 1, i == 0);
-    }
-
+class $modify(GJBaseGameLayer) {
     void handleButton(bool down, int button, bool isPlayer1) {
-        // Button 1 is jump
-        if (button != 1 || !PlayLayer::get() || m_isPlatformer) {
+        if (s_releasing || button != 1 || !PlayLayer::get() || m_isPlatformer) {
             return GJBaseGameLayer::handleButton(down, button, isPlayer1);
         }
         int i = isPlayer1 ? 0 : 1;
+        bool sensitive = holdSensitive(m_player1) ||
+            (m_gameState.m_isDualMode && holdSensitive(m_player2));
 
         if (down) {
-            // Finish the old click first so the new one registers
-            if (s_pending[i] > 0) release(i);
-        } else if (enabled() && !holdSensitive()) {
-            s_pending[i] = static_cast<int>(
+            if (s_pending[i] > 0.f) release(this, i);
+        } else if (enabled() && !sensitive) {
+            s_pending[i] = static_cast<float>(
                 Mod::get()->getSettingValue<int64_t>("extra-frames")
             );
             return;
         }
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
     }
+};
 
-    void processCommands(float dt, bool isHalfTick, bool isLastTick) {
-        GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
-        if (isHalfTick) return;
+class $modify(PlayerObject) {
+    void update(float dt) {
+        PlayerObject::update(dt);
+
+        auto layer = PlayLayer::get();
+        if (!layer || this != layer->m_player1) return;
 
         for (int i = 0; i < 2; i++) {
-            if (s_pending[i] > 0 && --s_pending[i] == 0) {
-                release(i);
+            // dt is in 60ths of a second, so 4x gives 240 ticks
+            if (s_pending[i] > 0.f) {
+                s_pending[i] -= dt * 4.f;
+                if (s_pending[i] <= 0.f) release(layer, i);
             }
         }
     }
 };
 
-// Safe mode: assisted attempts are treated as test mode so they don't count
-class $modify(SafePlayLayer, PlayLayer) {
+// Safe mode: assisted attempts don't count
+class $modify(PlayLayer) {
     void markAssisted() {
         if (enabled()) m_isTestMode = true;
     }
 
     void resetLevel() {
-        s_pending[0] = s_pending[1] = 0;
         PlayLayer::resetLevel();
         markAssisted();
     }
