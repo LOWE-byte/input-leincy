@@ -1,18 +1,9 @@
 {
     "geode": "6.2.0",
     "gd": { "win": "2.2091", "android": "2.2091", "mac": "2.2091", "ios": "2.2091" },
-    "id": "yourname.input-leniency",
-    "name": "Input Leniency",
+    "id": "lowe-byte.click-counter",
+    "name": "Click Counter",
     "version": "v1.0.0",
-    "developer": "yourname",
-    "description": "Gives early clicks 2-8 extra frames. Progress does not save.",
-    "settings": {
-        "enabled": { "type": "bool", "name": "Enabled", "default": true },
-        "extra-frames": {
-            "type": "int", "name": "Extra Frames",
-            "description": "Counted at 240 ticks per second",
-            "default": 4, "min": 2, "max": 8,
-            "control": { "slider": true, "slider-step": 1 }
-        }
-    }
+    "developer": "LOWE-byte",
+    "description": "Shows your clicks this attempt and clicks per second. yippieyay!"
 }
