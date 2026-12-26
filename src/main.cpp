@@ -1,54 +1,62 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
-#include <Geode/modify/PlayerObject.hpp>
+#include <chrono>
+#include <deque>
 
 using namespace geode::prelude;
+using Clock = std::chrono::steady_clock;
 
-// Ticks left before each player's delayed release (0 = none)
-static float s_pending[2] = {0.f, 0.f};
-static bool s_releasing = false;
-
-static bool enabled() {
-    return Mod::get()->getSettingValue<bool>("enabled");
-}
-
-// Ship, wave and robot depend on exact hold length
-static bool holdSensitive(PlayerObject* p) {
-    return p && (p->m_isShip || p->m_isDart || p->m_isRobot);
-}
-
-static void releaseHeld(GJBaseGameLayer* layer, int i) {
-    s_pending[i] = 0.f;
-    s_releasing = true;
-    layer->handleButton(false, 1, i == 0);
-    s_releasing = false;
-}
+static int s_clicks = 0;
+static std::deque<Clock::time_point> s_recent;
 
 class $modify(GJBaseGameLayer) {
     void handleButton(bool down, int button, bool isPlayer1) {
-        if (s_releasing || button != 1 || !PlayLayer::get() || m_isPlatformer) {
-            return GJBaseGameLayer::handleButton(down, button, isPlayer1);
-        }
-        int i = isPlayer1 ? 0 : 1;
-        bool sensitive = holdSensitive(m_player1) ||
-            (m_gameState.m_isDualMode && holdSensitive(m_player2));
-
-        if (down) {
-            if (s_pending[i] > 0.f) releaseHeld(this, i);
-        } else if (enabled() && !sensitive) {
-            s_pending[i] = static_cast<float>(
-                Mod::get()->getSettingValue<int64_t>("extra-frames")
-            );
-            return;
+        if (down && button == 1 && PlayLayer::get()) {
+            s_clicks++;
+            s_recent.push_back(Clock::now());
         }
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
     }
 };
 
-class $modify(PlayerObject) {
-    void update(float dt) {
-        PlayerObject::update(dt);
+class $modify(PlayLayer) {
+    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
+        s_clicks = 0;
+        s_recent.clear();
+        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
 
-        auto layer = PlayLayer::get();
-        if (!layer || this !=
+        auto label = CCLabelBMFont::create("Clicks: 0  CPS: 0", "bigFont.fnt");
+        label->setAnchorPoint({0.f, 1.f});
+        label->setPosition({5.f, CCDirector::get()->getWinSize().height - 5.f});
+        label->setScale(0.4f);
+        label->setOpacity(150);
+        label->setID("counter"_spr);
+        m_uiLayer->addChild(label);
+        return true;
+    }
+
+    void postUpdate(float dt) {
+        PlayLayer::postUpdate(dt);
+
+        // Keep only clicks from the last second
+        auto now = Clock::now();
+        while (!s_recent.empty() && now - s_recent.front() > std::chrono::seconds(1)) {
+            s_recent.pop_front();
+        }
+
+        auto label = static_cast<CCLabelBMFont*>(
+            m_uiLayer->getChildByID("counter"_spr)
+        );
+        if (label) {
+            auto text = fmt::format("Clicks: {}  CPS: {}", s_clicks, s_recent.size());
+            label->setString(text.c_str());
+        }
+    }
+
+    void resetLevel() {
+        s_clicks = 0;
+        s_recent.clear();
+        PlayLayer::resetLevel();
+    }
+};
