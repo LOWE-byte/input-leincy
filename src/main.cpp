@@ -18,7 +18,7 @@ static bool holdSensitive(PlayerObject* p) {
     return p && (p->m_isShip || p->m_isDart || p->m_isRobot);
 }
 
-static void release(GJBaseGameLayer* layer, int i) {
+static void releaseHeld(GJBaseGameLayer* layer, int i) {
     s_pending[i] = 0.f;
     s_releasing = true;
     layer->handleButton(false, 1, i == 0);
@@ -35,7 +35,7 @@ class $modify(GJBaseGameLayer) {
             (m_gameState.m_isDualMode && holdSensitive(m_player2));
 
         if (down) {
-            if (s_pending[i] > 0.f) release(this, i);
+            if (s_pending[i] > 0.f) releaseHeld(this, i);
         } else if (enabled() && !sensitive) {
             s_pending[i] = static_cast<float>(
                 Mod::get()->getSettingValue<int64_t>("extra-frames")
@@ -51,36 +51,4 @@ class $modify(PlayerObject) {
         PlayerObject::update(dt);
 
         auto layer = PlayLayer::get();
-        if (!layer || this != layer->m_player1) return;
-
-        for (int i = 0; i < 2; i++) {
-            // dt is in 60ths of a second, so 4x gives 240 ticks
-            if (s_pending[i] > 0.f) {
-                s_pending[i] -= dt * 4.f;
-                if (s_pending[i] <= 0.f) release(layer, i);
-            }
-        }
-    }
-};
-
-// Safe mode: assisted attempts don't count
-class $modify(PlayLayer) {
-    void markAssisted() {
-        if (enabled()) m_isTestMode = true;
-    }
-
-    void resetLevel() {
-        PlayLayer::resetLevel();
-        markAssisted();
-    }
-
-    void destroyPlayer(PlayerObject* player, GameObject* object) {
-        markAssisted();
-        PlayLayer::destroyPlayer(player, object);
-    }
-
-    void levelComplete() {
-        markAssisted();
-        PlayLayer::levelComplete();
-    }
-};
+        if (!layer || this !=
